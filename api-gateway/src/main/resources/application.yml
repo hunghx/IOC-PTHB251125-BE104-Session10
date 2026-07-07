@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: auth-public
+              uri: http://auth-service:8081
+              predicates:
+                - Path=/auth/login, /auth/register, /auth/refresh
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                - name: RequestSize
+                  args:
+                    maxSize: 10KB
+            - id: resource-service
+              uri: lb://resource-service
+              predicates:
+                - Path=/api/**
+              filters:
+                - JwtAuthFilter
+                - RemoveRequestHeader=X-User-Id
+                - RemoveRequestHeader=X-User-Roles
+  data:
+    redis:
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+
+server:
+  port: 8080
+
+jwt:
+  public-key: ${JWT_PUBLIC_KEY:classpath:keys/public_key.pem}
