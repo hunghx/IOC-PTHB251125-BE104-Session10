@@ -9,7 +9,7 @@ spring:
             - id: auth-public
               uri: http://auth-service:8081
               predicates:
-                - Path=/auth/login, /auth/register, /auth/refresh
+                - Path=/auth/login, /auth/register, /auth/refresh, /auth/logout
               filters:
                 - name: RequestRateLimiter
                   args:

@@ -96,7 +96,7 @@ public class AuthService {
                 .maxAge(7 * 24 * 60 * 60) // 7 days
                 .httpOnly(true) // chống tấn công XSS
                 .secure(false)
-                .path("/auth/refresh") // tự động thêm cookie vào request khi match với path này
+                .path("/") // tự động thêm cookie vào request khi match với path này
                 .build();
 
         AuthResponse auth = AuthResponse.builder()
@@ -149,7 +149,13 @@ public class AuthService {
         }
     }
 
-    public void logout(String authHeader) {
+    public void logout(String authHeader, String refresh) {
+        // thu hồi cả refreshtoken
+        RefreshToken refreshToken = refreshTokenRepository.findByToken(refresh)
+        .orElseThrow(()-> new RuntimeException("Refresh token not found"));
+        // nếu tồn tại thì thu hồi bằng cách set lại revoked = true
+        refreshToken.setRevoked(true);
+        refreshTokenRepository.save(refreshToken);
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
             try {

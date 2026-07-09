@@ -40,9 +40,9 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<?> logout(HttpServletRequest request) {
+    public ResponseEntity<?> logout(HttpServletRequest request, @CookieValue(name = "refreshToken") String refreshToken) {
         String authHeader = request.getHeader("Authorization");
-        authService.logout(authHeader);
+        authService.logout(authHeader, refreshToken);
         return ResponseEntity.ok("{\"message\": \"Logged out successfully\"}");
     }
 }
