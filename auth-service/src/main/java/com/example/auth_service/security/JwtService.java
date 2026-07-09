@@ -85,6 +85,28 @@ public class JwtService {
                 .signWith(privateKey, Jwts.SIG.RS256)
                 .compact();
     }
+    public String generateRefreshToken(UserDetailsImpl userDetails, String sessionId) {
+        Instant now = Instant.now();
+        List<String> roles = userDetails.getAuthorities().stream()
+                .map(auth -> auth.getAuthority())
+                .collect(Collectors.toList());
+
+        return Jwts.builder()
+                .header()
+                    .keyId("key-2026-07-07-v1")
+                    .and()
+                .issuer("https://auth.yourdomain.com")
+                .subject("user:" + userDetails.getId())
+                .audience().add("api.yourdomain.com").and()
+                .issuedAt(Date.from(now))
+                .notBefore(Date.from(now))
+                .expiration(Date.from(now.plus(7, ChronoUnit.DAYS)))
+                .id("at:" + UUID.randomUUID().toString())
+                .claim("sid", sessionId)
+                .claim("roles", roles)
+                .signWith(privateKey, Jwts.SIG.RS256)
+                .compact();
+    }
 
     public Claims validateAndExtractClaims(String token) {
         return Jwts.parser()

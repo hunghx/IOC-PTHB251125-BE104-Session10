@@ -3,8 +3,10 @@ package com.example.auth_service.service;
 import com.example.auth_service.dto.AuthResponse;
 import com.example.auth_service.dto.LoginRequest;
 import com.example.auth_service.dto.RegisterRequest;
+import com.example.auth_service.entity.RefreshToken;
 import com.example.auth_service.entity.Role;
 import com.example.auth_service.entity.User;
+import com.example.auth_service.repository.RefreshTokenRepository;
 import com.example.auth_service.repository.RoleRepository;
 import com.example.auth_service.repository.UserRepository;
 import com.example.auth_service.security.JwtService;
@@ -12,6 +14,9 @@ import com.example.auth_service.security.TokenBlacklistService;
 import com.example.auth_service.security.UserDetailsImpl;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,6 +37,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
     private final TokenBlacklistService blacklistService;
+    private final RefreshTokenRepository refreshTokenRepository;
 
     @Transactional
     public void register(RegisterRequest request) {
@@ -56,7 +62,7 @@ public class AuthService {
         userRepository.save(user);
     }
 
-    public AuthResponse login(LoginRequest request) {
+    public ResponseEntity<AuthResponse> login(LoginRequest request) {
         // Authenticate using AuthenticationManager
         authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
@@ -77,11 +83,70 @@ public class AuthService {
 
         // Normally we'd generate a refresh token and store in Redis here
         // String refreshToken = generateAndStoreRefreshToken(user, sessionId);
+        String refreshToken = jwtService.generateRefreshToken(userDetails, sessionId);
+        // lưu lại vào DB
+        RefreshToken refresh = new RefreshToken();
+        refresh.setToken(refreshToken);
+        refresh.setExpiryDate(new Date(System.currentTimeMillis() + 7 * 24 * 60 * 60 * 1000)); // sau 7 ngày
+        refresh.setUser(user);
+        refresh.setRevoked(false);
+        refreshTokenRepository.save(refresh);
+        // Trả refresh vào cookie
+        ResponseCookie cookie = ResponseCookie.from("refreshToken", refreshToken)
+                .maxAge(7 * 24 * 60 * 60) // 7 days
+                .httpOnly(true) // chống tấn công XSS
+                .secure(false)
+                .path("/auth/refresh") // tự động thêm cookie vào request khi match với path này
+                .build();
 
-        return AuthResponse.builder()
+        AuthResponse auth = AuthResponse.builder()
                 .accessToken(accessToken)
                 .message("Login successful")
                 .build();
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie.toString()) // lưu chuỗi
+                .body(auth);
+    }
+
+    public ResponseEntity<?> refresh(String refreshToken) {
+        try {
+            Claims claims = jwtService.validateAndExtractClaims(refreshToken);
+            
+            RefreshToken dbToken = refreshTokenRepository.findByToken(refreshToken)
+                    .orElseThrow(() -> new RuntimeException("Refresh token not found"));
+                    
+            if (dbToken.getExpiryDate().before(new Date())) {
+                throw new RuntimeException("Refresh token is expired");
+            }
+            
+            if (dbToken.isRevoked()) {
+                throw new RuntimeException("Refresh token is revoked");
+            }
+            
+            User user = dbToken.getUser();
+            UserDetailsImpl userDetails = new UserDetailsImpl(user);
+            
+            if (!userDetails.isAccountNonLocked()) {
+                throw new RuntimeException("User account is locked");
+            }
+            
+            if (!userDetails.isEnabled()) {
+                throw new RuntimeException("User account is disabled");
+            }
+
+            String sessionId = claims.getId();
+            String newAccessToken = jwtService.generateAccessToken(userDetails, sessionId);
+            
+            AuthResponse auth = AuthResponse.builder()
+                    .accessToken(newAccessToken)
+                    .message("Token refreshed successfully")
+                    .build();
+            return ResponseEntity.ok(auth);
+            
+        } catch (Exception e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body("{\"message\": \"Invalid or expired refresh token: " + e.getMessage() + "\"}");
+        }
     }
 
     public void logout(String authHeader) {

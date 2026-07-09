@@ -27,15 +27,16 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        AuthResponse response = authService.login(request);
         // Normally, we'd set the refresh token as HttpOnly cookie here
-        return ResponseEntity.ok(response);
+        return authService.login(request);
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<?> refresh(@RequestBody RefreshRequest request) {
-        // Implement refresh token logic
-        return ResponseEntity.ok("{\"message\": \"Refresh token valid\"}");
+    public ResponseEntity<?> refresh(@CookieValue(name = "refreshToken", required = false) String refreshToken) {
+        if (refreshToken == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("{\"message\": \"Refresh token is missing. Please login again.\"}");
+        }
+        return authService.refresh(refreshToken);
     }
 
     @PostMapping("/logout")
